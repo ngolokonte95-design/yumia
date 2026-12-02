@@ -64,7 +64,7 @@ export default function ItineraryScreen() {
   const { accessToken } = useAuth();
   // Alias `tr` : ce fichier a déjà une variable locale `t` (handle de
   // setTimeout) plus bas, qui masquerait le `t` de useI18n.
-  const { t: tr } = useI18n();
+  const { t: tr, locale } = useI18n();
 
   // Journée ouverte dans le panneau flottant — `null` quand il est fermé.
   const [openDay, setOpenDay] = useState<Step | null>(null);
@@ -197,6 +197,8 @@ export default function ItineraryScreen() {
           budget,
           city: city.trim() || 'Paris',
           constraints: constraints.trim() || undefined,
+          // L'itinéraire (IA comme repli) suit la langue de l'app (02/12/2026).
+          locale,
         }),
       });
       if (res.ok) {
@@ -293,7 +295,7 @@ export default function ItineraryScreen() {
       },
       compatibility: 0,
       distanceMeters: 0,
-      reason: `${step.emoji} Étape de votre itinéraire ${itineraryMoodLabel(tr, mood, meta.label)}`,
+      reason: `${step.emoji} ${tr('sid_step_of').replace('{mood}', itineraryMoodLabel(tr, mood, meta.label))}`,
       engine: 'mood',
     });
     router.push('/place');

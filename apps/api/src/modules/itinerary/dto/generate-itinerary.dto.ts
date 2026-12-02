@@ -58,4 +58,10 @@ export class GenerateItineraryDto implements ItineraryRequest {
   @IsString()
   @MaxLength(1000)
   constraints?: string;
+
+  /** Langue de l'app (« es », « en »…), pour l'IA comme pour le repli. Absente → français. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  locale?: string;
 }

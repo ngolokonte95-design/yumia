@@ -15,6 +15,7 @@ import { MOOD_UNIVERSES,
 import { AiService } from '../ai/ai.service';
 import { PlacesService, type PlaceWithDistance } from '../places/places.service';
 import { RedisService } from '../../infra/redis/redis.service';
+import { defaultMomentReason, placeReason } from './reason-i18n';
 
 const TOP3_CACHE_TTL_SECONDS = 5 * 60; // 5 min
 const EXPERIENCE_CACHE_TTL_SECONDS = 10 * 60; // 10 min (plus stable que le top3)
@@ -360,7 +361,7 @@ export class RecommendationsService {
           order: s.order,
           labelFr: s.labelFr,
           place: toDomainPlace(best),
-          reason: s.reasonFr || this.buildReason(best),
+          reason: s.reasonFr || this.buildReason(best, locale),
         };
       })
       .filter((s): s is ExperienceStep => s !== null);
@@ -568,7 +569,7 @@ export class RecommendationsService {
       place: toDomainPlace(place),
       compatibility,
       distanceMeters: Math.round(place.distanceMeters),
-      reason: this.buildReason(place),
+      reason: this.buildReason(place, ctx.locale),
       engine,
     }));
 
@@ -663,17 +664,11 @@ export class RecommendationsService {
     return Math.round(score * 100);
   }
 
-  /** Explication courte, humaine et déterministe par lieu. */
-  private buildReason(place: PlaceWithDistance): string {
+  /** Explication courte, humaine et déterministe par lieu, dans la langue de l'app (reason-i18n.ts). */
+  private buildReason(place: PlaceWithDistance, locale?: string): string {
     const meta = UNIVERSE_META[place.universe as Universe];
     const walkMin = Math.max(1, Math.round(place.distanceMeters / WALK_M_PER_MIN));
-    const quality =
-      place.rating >= 4.6
-        ? 'coup de cœur du quartier'
-        : place.rating >= 4.2
-          ? 'très bien noté'
-          : 'à découvrir';
-    return `${meta.emoji} ${meta.labelFr} à ${walkMin} min — ${quality}.`;
+    return placeReason(locale, meta.emoji, meta.labelFr, walkMin, place.rating);
   }
 }
 
@@ -694,7 +689,5 @@ function toDomainPlace(p: PrismaPlace): Place {
 }
 
 function defaultReason(locale: string): string {
-  return locale.startsWith('en')
-    ? 'Here are three spots that fit your moment.'
-    : 'Voici trois adresses qui collent à ton moment.';
+  return defaultMomentReason(locale);
 }

@@ -5,7 +5,7 @@
 import type { Mode, Mood, Suggestion } from '@yumia/shared';
 import { API_BASE_URL } from './config';
 import type { Universe } from './auth-api';
-import { tRuntime as apiT } from './i18n-runtime';
+import { getRuntimeLocale, tRuntime as apiT } from './i18n-runtime';
 import { aiConsentHeaders } from './ai-consent';
 
 /** URL de base de l'API (ex. pour les `fetch` directs des écrans qui n'utilisent pas `request`). */
@@ -206,7 +206,12 @@ async function extractError(res: Response): Promise<{ message: string; code?: st
 
 /** Récupère le Top 3 contextuel pour une position et des signaux donnés. */
 export function fetchTop3(params: Top3Params, token?: string): Promise<Top3Response> {
-  return request<Top3Response>('/recommendations/top3', { method: 'POST', body: params, token });
+  // Langue de l'app par défaut : sans elle, l'API écrivait les raisons en français (02/12/2026).
+  return request<Top3Response>('/recommendations/top3', {
+    method: 'POST',
+    body: { locale: getRuntimeLocale(), ...params },
+    token,
+  });
 }
 
 export interface FeedParams {
@@ -223,7 +228,11 @@ export interface FeedParams {
 
 /** Récupère le flux For You (mood-aware). Même forme que le Top 3. */
 export function fetchFeed(params: FeedParams, token?: string): Promise<Top3Response> {
-  return request<Top3Response>('/recommendations/feed', { method: 'POST', body: params, token });
+  return request<Top3Response>('/recommendations/feed', {
+    method: 'POST',
+    body: { locale: getRuntimeLocale(), ...params },
+    token,
+  });
 }
 
 export interface ExperienceStep {
@@ -252,5 +261,9 @@ export interface ExperienceParams {
 
 /** Construit un itinéraire 3 étapes (Date / Travel). */
 export function fetchExperience(params: ExperienceParams, token?: string): Promise<ExperienceResult> {
-  return request<ExperienceResult>('/recommendations/experience', { method: 'POST', body: params, token });
+  return request<ExperienceResult>('/recommendations/experience', {
+    method: 'POST',
+    body: { locale: getRuntimeLocale(), ...params },
+    token,
+  });
 }

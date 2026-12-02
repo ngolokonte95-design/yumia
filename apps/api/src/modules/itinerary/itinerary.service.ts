@@ -7,6 +7,16 @@ import type { Universe } from '@yumia/shared';
 import type { AppConfig } from '../../config/configuration';
 import { PlacesService } from '../places/places.service';
 import { PrismaService } from '../../infra/prisma/prisma.service';
+import {
+  allDayLabel,
+  dayFallbackDescription,
+  dayLabel,
+  fallbackSummary,
+  itineraryLocale,
+  languageRule,
+  localizeFallbackSteps,
+  type ItineraryLocale,
+} from './itinerary-i18n';
 
 /**
  * Effort de réflexion des appels d'itinéraire.
@@ -27,6 +37,8 @@ export interface ItineraryRequest {
   groupSize?: number;
   startTime?: string;
   constraints?: string;
+  /** Langue de l'app (« es », « en »…). Absente (app plus ancienne) → français. */
+  locale?: string;
 }
 
 // ── Rapprochement d'un nom de lieu ──────────────────────────────────────────
@@ -250,7 +262,12 @@ export function namesMatch(a: string, b: string, city?: string): boolean {
  * « Une table du centre »). Leur présence en tête signale que l'IA a décrit un
  * GENRE d'endroit, pas un endroit.
  */
-const GENERIC_OPENERS = new Set(['un', 'une', 'des', 'du', 'le', 'la', 'les', 'l', 'a']);
+const GENERIC_OPENERS = new Set([
+  'un', 'une', 'des', 'du', 'le', 'la', 'les', 'l', 'a',
+  // Autres langues de l'app (l'itinéraire suit la langue de l'utilisateur depuis le 02/12/2026).
+  'una', 'unos', 'unas', 'el', 'los', 'las', 'an', 'the', 'um', 'uma', 'o', 'os', 'as', 'uno', 'il', 'lo',
+  'gli', 'ein', 'eine', 'einen', 'der', 'die', 'das', 'een', 'de', 'het', 'en', 'ett',
+]);
 
 /**
  * `true` si le nom désigne un genre de lieu plutôt qu'un lieu précis.
@@ -698,6 +715,7 @@ export class ItineraryService {
   ): Promise<{ itinerary: string; steps: ItineraryStep[]; error?: string }> {
     const moodCtx = MOOD_CONTEXT[req.mood] ?? '';
     const city = req.city.trim() || 'Paris';
+    const locale = itineraryLocale(req.locale);
 
     const isWeek = req.duration === 'semaine';
 
@@ -777,7 +795,7 @@ Réponds UNIQUEMENT avec un objet JSON valide (sans markdown, sans backticks, sa
 Types valides : restaurant, cafe, bar, musée, parc, shopping, cinema, nightclub, monument, glace, boulangerie, balade, activité, photo, brunch, cocktail, dessert.
 ${isWeek
   ? ''
-  : 'Génère 4-6 étapes bien enchaînées et réalistes.'}`;
+  : 'Génère 4-6 étapes bien enchaînées et réalistes.'}${languageRule(locale)}`;
 
     let steps: ItineraryStep[] = [];
     let summary = '';
@@ -788,7 +806,7 @@ ${isWeek
     if (this.ai) {
       try {
         if (isWeek) {
-          const week = await this.generateWeek(req, city, known);
+          const week = await this.generateWeek(req, city, known, locale);
           summary = week.summary;
           steps = week.steps;
         } else {
@@ -814,7 +832,9 @@ ${isWeek
 
     // Repli : aucune étape IA (pas de clé, plus de crédit, erreur…) → trame
     // pré-définie adaptée au mood, tronquée selon la durée demandée.
+    let usedFallback = false;
     if (steps.length === 0) {
+      usedFallback = true;
       const sequence = isWeek ? WEEK_FALLBACK : (FALLBACK_SEQUENCES[req.mood] ?? FALLBACK_SEQUENCES.amis);
       // Copie EN PROFONDEUR : `{ ...s }` laissait le tableau `moments`
       // partagé avec la constante globale. La résolution écrivant ses
@@ -828,7 +848,7 @@ ${isWeek
       if (!summary) {
         // « de la ville », pas « près de toi » : en mode Voyage, la ville
         // demandée peut être à des milliers de kilomètres de l'utilisateur.
-        summary = `Un itinéraire ${req.duration} à ${city} pensé pour un moment ${req.mood}. Chaque étape est un vrai lieu de la ville.`;
+        summary = fallbackSummary(locale, req.duration, city, req.mood);
       }
     }
 
@@ -1098,6 +1118,10 @@ ${isWeek
       for (const moment of step.moments ?? []) finish(moment);
     }
 
+    // Trame de secours : écrite en français, traduite une fois les lieux rattachés (le rattachement
+    // reconnaît les intitulés génériques sur le texte français).
+    if (usedFallback) localizeFallbackSteps(steps, locale);
+
     return { itinerary: summary, steps };
   }
 
@@ -1153,6 +1177,7 @@ ${isWeek
     req: ItineraryRequest,
     city: string,
     known = '',
+    locale: ItineraryLocale = 'fr',
   ): Promise<{ summary: string; steps: ItineraryStep[] }> {
     const moodCtx = MOOD_CONTEXT[req.mood] ?? MOOD_CONTEXT.amis;
 
@@ -1173,7 +1198,7 @@ Donne le PLAN de la semaine, sans détailler. Réponds UNIQUEMENT avec un objet 
 }
 
 EXACTEMENT 7 jours. Chaque jour a une thématique DIFFÉRENTE, pensée pour un séjour complet et varié.
-Types valides : restaurant, cafe, bar, musée, parc, shopping, cinema, nightclub, monument, glace, boulangerie, balade, activité, photo, brunch, cocktail, dessert.`,
+Types valides : restaurant, cafe, bar, musée, parc, shopping, cinema, nightclub, monument, glace, boulangerie, balade, activité, photo, brunch, cocktail, dessert.${languageRule(locale)}`,
       900,
     );
 
@@ -1185,11 +1210,11 @@ Types valides : restaurant, cafe, bar, musée, parc, shopping, cinema, nightclub
     const steps = await Promise.all(
       days.map(async (day, i): Promise<ItineraryStep> => {
         const base: ItineraryStep = {
-          time: day.time ?? `Jour ${i + 1}`,
+          time: day.time ?? dayLabel(locale, i + 1),
           type: day.type ?? 'activité',
-          name: day.name ?? `Jour ${i + 1}`,
+          name: day.name ?? dayLabel(locale, i + 1),
           description: '',
-          duration: 'Journée',
+          duration: allDayLabel(locale),
           emoji: day.emoji ?? '📍',
         };
 
@@ -1220,7 +1245,7 @@ EXACTEMENT 3 moments, dans l'ordre de la journée, cohérents avec la descriptio
 Sois CONCIS : 2 phrases maximum pour "description", 1 phrase pour chaque "description" de moment, 1 phrase pour chaque "tips".
 Donne le nom RÉEL et précis de chaque endroit — c'est lui qui permet de retrouver le lieu.
 Ne reprends aucune activité des autres journées du programme.
-Types valides : restaurant, cafe, bar, musée, parc, shopping, cinema, nightclub, monument, glace, boulangerie, balade, activité, photo, brunch, cocktail, dessert.`,
+Types valides : restaurant, cafe, bar, musée, parc, shopping, cinema, nightclub, monument, glace, boulangerie, balade, activité, photo, brunch, cocktail, dessert.${languageRule(locale)}`,
             // Mesuré : la version précédente coupait à 900 jetons, en plein
             // tableau de moments. Le plafond doit couvrir le pire cas, et la
             // consigne de concision ci-dessus maintient le cas courant bien
@@ -1239,7 +1264,7 @@ Types valides : restaurant, cafe, bar, musée, parc, shopping, cinema, nightclub
           // Une journée qui échoue ne doit pas emporter la semaine : elle garde
           // son titre et son emoji, simplement sans détail.
           this.logger.warn(`[itinerary] détail du ${base.time} indisponible : ${String(err)}`);
-          return { ...base, description: `Une journée consacrée à ${base.name.toLowerCase()}.` };
+          return { ...base, description: dayFallbackDescription(locale, base.name) };
         }
       }),
     );
